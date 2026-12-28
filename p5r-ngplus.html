@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>P5R New Game+ converter</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+  label { display: block; border: 2px dashed #c00; padding: 3rem 1rem; text-align: center; }
+  label.over { background: #c002; }
+</style>
+<h1>P5R &rarr; New Game+</h1>
+<p><strong>Back up your whole DATA01 folder first.</strong> This marks a PC (Steam) save as Clear Data.
+You get a new <code>DATA.DAT</code> to put back in the folder. Your dropped file is not changed.</p>
+<label>Drop DATA.DAT here, or choose it<br><input type="file" accept=".dat"></label>
+<p role="status" id="msg"></p>
+
+<script id="core">
+const KEY = Uint8Array.from(atob('3lOZS0kYSoOOtkC4c7IDfvNXnxIprUPTlUGVC3yBJF0='), c => c.charCodeAt(0));
+
+// CRC-32/MPEG-2, the checksum the game uses.
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte << 24;
+    for (let i = 0; i < 8; i++) crc = (crc << 1) ^ (crc & 0x80000000 ? 0x04c11db7 : 0);
+  }
+  return crc >>> 0;
+}
+
+const join = (a, b) => { const out = new Uint8Array(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
+const align16 = n => (n + 15) & ~15;
+const zlib = async (bytes, stream) =>
+  new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+const aes = async (mode, key, iv, bytes) =>
+  new Uint8Array(await crypto.subtle[mode]({ name: 'AES-CBC', iv }, key, bytes));
+
+async function convert(raw) {
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (raw.length < 0x60 || raw.length % 16 || String.fromCharCode(...raw.subarray(0, 4)) !== 'DATA' ||
+      view.getUint32(12, true) !== 0x80000000)
+    throw new Error('This is not a P5R PC save (DATA.DAT).');
+  if (view.getUint32(4, true) !== crc32(raw.subarray(8)))
+    throw new Error('Checksum mismatch: the file is damaged.');
+
+  const key = await crypto.subtle.importKey('raw', KEY, 'AES-CBC', false, ['encrypt', 'decrypt']);
+  const iv = raw.slice(16, 32), cipher = raw.slice(32);
+  // The game uses no padding but WebCrypto insists on it, so append a valid padding block.
+  const pad = (await aes('encrypt', key, cipher.slice(-16), new Uint8Array(16).fill(16))).slice(0, 16);
+  const body = await aes('decrypt', key, iv, join(cipher, pad));
+
+  // Offsets below are into the body, which starts at file offset 0x20; stored sizes count from file start.
+  const meta = new DataView(body.buffer);
+  const headerSize = meta.getUint16(0, true), headerComp = meta.getUint16(2, true);
+  const dataSize = meta.getUint32(4, true), dataComp = meta.getUint32(8, true), flags = meta.getUint32(12, true);
+  if (headerSize !== 0x1d0 || !(flags & 1))
+    throw new Error('This is not a game slot save. Use DATA.DAT from a DATAxx folder, not SYSTEM.');
+  const header = await zlib(body.subarray(0x20, headerComp - 0x20), new DecompressionStream('deflate'));
+  if (header.length !== 0x190) throw new Error('Unexpected save header size.');
+  if (header[11]) throw new Error('This save is already Clear Data. Just load it in game.');
+  header[11] = 1; // the "clear" byte
+
+  const newHeader = await zlib(header, new CompressionStream('deflate'));
+  const oldStart = align16(headerComp) - 0x20;
+  const data = body.subarray(oldStart, oldStart + (flags & 2 ? dataComp : dataSize));
+  const newHeaderComp = 0x40 + newHeader.length, newStart = align16(newHeaderComp) - 0x20;
+  const out = new Uint8Array(align16(newStart + data.length));
+  out.set(body.subarray(0, 0x20));
+  new DataView(out.buffer).setUint16(2, newHeaderComp, true);
+  out.set(newHeader, 0x20);
+  out.set(data, newStart);
+
+  const file = join(raw.subarray(0, 32), (await aes('encrypt', key, iv, out)).subarray(0, out.length));
+  new DataView(file.buffer).setUint32(4, crc32(file.subarray(8)), true);
+  return file;
+}
+</script>
+
+<script>
+const drop = document.querySelector('label'), input = document.querySelector('input'), msg = document.querySelector('#msg');
+
+async function run(file) {
+  if (!file) return;
+  msg.textContent = 'Converting...';
+  try {
+    const result = await convert(new Uint8Array(await file.arrayBuffer()));
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([result])), download: 'DATA.DAT' });
+    link.click();
+    msg.textContent = 'Done. Replace the old DATA.DAT with the downloaded one (rename it to DATA.DAT if your browser added a number).';
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+}
+
+// Embedded previews have no crypto.subtle: say so instead of failing on the first file.
+if (!globalThis.crypto?.subtle) {
+  input.disabled = true;
+  run = () => {};
+  msg.textContent = 'This preview cannot convert saves. Double-click p5r-ngplus.html to open it in Edge or Chrome.';
+}
+
+input.onchange = () => { run(input.files[0]); input.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+addEventListener('dragleave', () => drop.classList.remove('over'));
+addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); run(e.dataTransfer.files[0]); });
+</script>
+</html>
