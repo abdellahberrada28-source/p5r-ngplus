@@ -1,6 +1,6 @@
 // node test.js <path to a normal DATA.DAT>   (reads it, never writes it)
 const assert = require('assert'), fs = require('fs'), crypto_ = require('crypto'), zlib = require('zlib');
-const html = fs.readFileSync(__dirname + '/p5r-ngplus.html', 'utf8');
+const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
 const { convert, crc32, KEY } = new Function(
   html.match(/<script id="core">([\s\S]*?)<\/script>/)[1] + 'return { convert, crc32, KEY };')();
 

@@ -7,7 +7,7 @@ A single HTML page that marks a Persona 5 Royal PC (Steam) save as Clear Data, s
 ## Use
 
 1. Close the game and back up your whole `DATA01` folder. Saves are in `%APPDATA%\SEGA\P5R\Steam\<your id>\savedata`.
-2. Open `p5r-ngplus.html` in Edge or Chrome.
+2. Open https://abdellahberrada28-source.github.io/p5r-ngplus/ (or `index.html` from a download) in Edge or Chrome.
 3. Drop `DATA.DAT` on it.
 4. Replace the old `DATA.DAT` with the downloaded one and load that slot.
 

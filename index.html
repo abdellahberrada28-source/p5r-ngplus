@@ -94,7 +94,7 @@ async function run(file) {
 if (!globalThis.crypto?.subtle) {
   input.disabled = true;
   run = () => {};
-  msg.textContent = 'This preview cannot convert saves. Double-click p5r-ngplus.html to open it in Edge or Chrome.';
+  msg.textContent = 'This preview cannot convert saves. Open it in Edge or Chrome.';
 }
 
 input.onchange = () => { run(input.files[0]); input.value = ''; };
